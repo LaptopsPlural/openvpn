@@ -276,7 +276,7 @@ buf_catrunc(struct buffer *buf, const char *str)
         size_t len = strlen(str) + 1;
         if (buf_size_valid(len) && len < buf_forward_capacity_total(buf))
         {
-            memcpy(buf->data + buf->capacity - len, str, len);
+            memcpy(buf->data + buf->capacity - len, __unsafe_null_terminated_to_indexable(str), len);
         }
     }
 }
@@ -317,7 +317,7 @@ cleanup:
  * Garbage collection
  */
 
-void *
+void *__sized_by(size)
 gc_malloc(size_t size, bool clear, struct gc_arena *a)
 {
     void *ret;
@@ -411,7 +411,7 @@ x_gc_freespecial(struct gc_arena *a)
 }
 
 void
-gc_addspecial(void *addr, void (*free_function)(void *), struct gc_arena *a)
+gc_addspecial(void *addr, void (*free_function)(void *__unsafe_indexable), struct gc_arena *a)
 {
     ASSERT(a);
     struct gc_entry_special *e;
@@ -457,7 +457,7 @@ gc_transfer(struct gc_arena *dest, struct gc_arena *src)
  */
 
 char *
-format_hex_ex(const uint8_t *data, size_t size, size_t maxoutput, unsigned int space_break_flags,
+format_hex_ex(const uint8_t *__counted_by(size) data, size_t size, size_t maxoutput, unsigned int space_break_flags,
               const char *separator, struct gc_arena *gc)
 {
     const size_t bytes_per_hexblock = space_break_flags & FHE_SPACE_BREAK_MASK;
@@ -593,7 +593,7 @@ string_null_terminate(char *str, size_t len, size_t capacity)
  * Remove trailing \r and \n chars.
  */
 void
-chomp(char *str)
+chomp(char *__null_terminated str)
 {
     rm_trailing_chars(str, "\r\n");
 }
@@ -602,19 +602,20 @@ chomp(char *str)
  * Remove trailing chars
  */
 void
-rm_trailing_chars(char *str, const char *what_to_delete)
+rm_trailing_chars(char *__null_terminated str, const char *what_to_delete)
 {
+    char *cp = __null_terminated_to_indexable(str);
     size_t len = strlen(str);
-    while (len > 0 && strchr(what_to_delete, str[len - 1]) != NULL)
+    while (len > 0 && strchr(what_to_delete, cp[len - 1]) != NULL)
     {
-        str[--len] = '\0';
+        cp[--len] = '\0';
     }
 }
 
 /*
  * Allocate a string
  */
-char *
+char *__null_terminated
 string_alloc(const char *str, struct gc_arena *gc)
 {
     if (str)
@@ -635,8 +636,8 @@ string_alloc(const char *str, struct gc_arena *gc)
             ret = calloc(1, n);
             check_malloc_return(ret);
         }
-        memcpy(ret, str, n);
-        return ret;
+        memcpy(ret, __unsafe_null_terminated_to_indexable(str), n);
+        return __unsafe_null_terminated_from_indexable(ret);
     }
     else
     {
@@ -648,11 +649,11 @@ string_alloc(const char *str, struct gc_arena *gc)
  * Erase all characters in a string
  */
 void
-string_clear(char *str)
+string_clear(char *__null_terminated str)
 {
     if (str)
     {
-        secure_memzero(str, strlen(str));
+        secure_memzero(__null_terminated_to_indexable(str), strlen(str));
     }
 }
 
@@ -660,7 +661,7 @@ string_clear(char *str)
  * Return the length of a string array
  */
 int
-string_array_len(const char **array)
+string_array_len(const char **__null_terminated array)
 {
     int i = 0;
     if (array)
@@ -674,13 +675,13 @@ string_array_len(const char **array)
 }
 
 char *
-print_argv(const char **p, struct gc_arena *gc, const unsigned int flags)
+print_argv(const char **__null_terminated p, struct gc_arena *gc, const unsigned int flags)
 {
     struct buffer out = alloc_buf_gc(256, gc);
     int i = 0;
     for (; *p; ++p)
     {
-        const char *cp = *p;
+        const char *__null_terminated cp = *p;
         if (i)
         {
             buf_printf(&out, " ");
@@ -708,8 +709,8 @@ string_alloc_buf(const char *str, struct gc_arena *gc)
 
     ASSERT(str);
 
-    const char *copy = string_alloc(str, gc);
-    buf_set_read(&buf, (const uint8_t *)copy, strlen(str) + 1);
+    const char *__null_terminated copy = string_alloc(str, gc);
+    buf_set_read(&buf, (const uint8_t *)__unsafe_null_terminated_to_indexable(copy), strlen(str) + 1);
 
     if (buf.len > 0) /* Don't count trailing '\0' as part of length */
     {
@@ -731,7 +732,7 @@ buf_string_match_head_str(const struct buffer *src, const char *match)
     {
         return false;
     }
-    return memcmp(CBPTR(src), match, size) == 0;
+    return memcmp(CBPTR(src), __null_terminated_to_indexable(match), size) == 0;
 }
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -780,7 +781,7 @@ buf_substring_len(const struct buffer *buf, int delim)
  */
 
 bool
-buf_parse(struct buffer *buf, const int delim, char *line, const size_t size)
+buf_parse(struct buffer *buf, const int delim, char *__counted_by(size) line, const size_t size)
 {
     bool eol = false;
     size_t n = 0;
@@ -1018,12 +1019,13 @@ string_class(const char *str, const unsigned int inclusive, const unsigned int e
  * Guaranteed to not increase string length.
  */
 bool
-string_mod(char *str, const unsigned int inclusive, const unsigned int exclusive,
+string_mod(char *__null_terminated str, const unsigned int inclusive, const unsigned int exclusive,
            const char replace)
 {
     ASSERT(str);
 
-    char *out = str;
+    /* the terminator is rewritten in place, so it needs to be within bounds */
+    char *out = __unsafe_null_terminated_to_indexable(str);
     const char *in = out;
     bool ret = true;
 
@@ -1074,7 +1076,7 @@ string_mod_const(const char *str, const unsigned int inclusive, const unsigned i
 {
     if (str)
     {
-        char *buf = string_alloc(str, gc);
+        char *__null_terminated buf = string_alloc(str, gc);
         string_mod(buf, inclusive, exclusive, replace);
         return buf;
     }
@@ -1085,7 +1087,7 @@ string_mod_const(const char *str, const unsigned int inclusive, const unsigned i
 }
 
 void
-string_replace_leading(char *str, const char match, const char replace)
+string_replace_leading(char *__null_terminated str, const char match, const char replace)
 {
     ASSERT(match != '\0');
     while (*str)
@@ -1147,7 +1149,7 @@ string_substitute(const char *src, char from, char to, struct gc_arena *gc)
 }
 
 bool
-checked_snprintf(char *str, size_t size, const char *format, ...)
+checked_snprintf(char *__counted_by(size) str, size_t size, const char *format, ...)
 {
     va_list arglist;
     va_start(arglist, format);
@@ -1227,7 +1229,8 @@ buffer_list_push(struct buffer_list *ol, const char *str)
     if (str)
     {
         const size_t len = strlen((const char *)str);
-        struct buffer_entry *e = buffer_list_push_data(ol, str, len + 1);
+        struct buffer_entry *e =
+            buffer_list_push_data(ol, __unsafe_null_terminated_to_indexable(str), len + 1);
         if (e)
         {
             e->buf.len--; /* Don't count trailing '\0' as part of length */
@@ -1236,7 +1239,7 @@ buffer_list_push(struct buffer_list *ol, const char *str)
 }
 
 struct buffer_entry *
-buffer_list_push_data(struct buffer_list *ol, const void *data, size_t size)
+buffer_list_push_data(struct buffer_list *ol, const void *__sized_by(size) data, size_t size)
 {
     struct buffer_entry *e = NULL;
     if (data)
@@ -1311,7 +1314,7 @@ buffer_list_aggregate_separator(struct buffer_list *bl, const size_t max_len, co
         {
             struct buffer_entry *next = e->next;
             buf_copy(&f->buf, &e->buf);
-            buf_write(&f->buf, sep, sep_len);
+            buf_write(&f->buf, __null_terminated_to_indexable(sep), sep_len);
             free_buf(&e->buf);
             free(e);
             e = next;
@@ -1386,7 +1389,7 @@ buffer_list_file(const char *fn, int max_line_len)
             bl = buffer_list_new();
             while (fgets(line, max_line_len, fp) != NULL)
             {
-                buffer_list_push(bl, line);
+                buffer_list_push(bl, __unsafe_null_terminated_from_indexable(line));
             }
             free(line);
         }
@@ -1436,7 +1439,9 @@ buf_extract_field(struct buffer *buf, char sep, struct gc_arena *gc)
         return NULL;
     }
 
-    const uint8_t *seppos = memchr(CBPTR(buf), sep, buf_len(buf));
+    /* glibc does not annotate memchr(); the result points at one byte of buf */
+    const uint8_t *seppos =
+        __unsafe_forge_bidi_indexable(const uint8_t *, memchr(CBPTR(buf), sep, buf_len(buf)), 1);
     if (!seppos)
     {
         return NULL;

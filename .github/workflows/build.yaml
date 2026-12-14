@@ -251,6 +251,10 @@ jobs:
             cflags: "-O2 -g"
             ldflags: ""
             configureflags: ""
+          # -fbounds-safety needs Apple clang >= 21 (Xcode 26); the clang on
+          # macos-15 rejects it.
+          - os: macos-26
+            fbounds: --enable-fbounds-safety
 
     runs-on: ${{matrix.os}}
     name: "${{matrix.os}} - ${{matrix.ssllib}} - ${{matrix.build}}"
@@ -274,7 +278,7 @@ jobs:
       - name: autoconf
         run: autoreconf -fvi
       - name: configure
-        run: ./configure --enable-werror --enable-fbounds-safety ${{matrix.configureflags}}
+        run: ./configure --enable-werror ${{matrix.fbounds}} ${{matrix.configureflags}}
       - name: make all
         run: make -j4
       - name: configure checks
